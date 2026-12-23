@@ -1,46 +1,35 @@
----- Create a trigger that prevents a vendor from being deleted from the Vendors table if there are any products associated with that vendor in the Products table.
----Table: Vendors
----Triggering Event: BEFORE DELETE
-
------LOGIC:  (The trigger will fire before a row is deleted from the Vendors table.
------The trigger will check if there are any products in the Products table where the VendorID matches the VendorID of the vendor being deleted.
------If there are associated products, the trigger will raise an exception, preventing the deletion.
-----If there are no associated products, the trigger will allow the deletion to proceed)
-
+-- Trigger: prevent_vendor_deletion
+-- Purpose: stop a vendor being deleted while it still has products, with a clear message.
+--
+-- Note: the foreign key fk_products_vendor already blocks this delete (ORA-02292).
+-- This trigger runs first and replaces that technical error with a business message.
+-- The foreign key stays as the real protection.
 
 CREATE OR REPLACE TRIGGER prevent_vendor_deletion
 BEFORE DELETE ON Vendors
 FOR EACH ROW
 DECLARE
-    product_count NUMBER;
+    v_product_count NUMBER;
 BEGIN
-    -- Check if there are any products associated with this vendor
     SELECT COUNT(*)
-    INTO product_count
-    FROM Products
-    WHERE VendorID = :OLD.VendorID;
+    INTO   v_product_count
+    FROM   Products
+    WHERE  VendorID = :OLD.VendorID;
 
-    -- If there are associated products, raise an exception
-    IF product_count > 0 THEN
-        RAISE_APPLICATION_ERROR(-20001, 'Cannot delete vendor. There are associated products.');
+    IF v_product_count > 0 THEN
+        RAISE_APPLICATION_ERROR(
+            -20001,
+            'Cannot delete vendor ' || :OLD.VendorID || ': it has ' || v_product_count || ' product(s).'
+        );
     END IF;
-END;
+END prevent_vendor_deletion;
 /
 
-------------------------------------------
-----to  Verify that the trigger has been created successfully by running:
+-- Check the trigger exists and is enabled:
+SELECT trigger_name, trigger_type, triggering_event, status
+FROM   user_triggers
+WHERE  trigger_name = 'PREVENT_VENDOR_DELETION';
 
-SELECT TRIGGER_NAME, TRIGGER_TYPE, TRIGGERING_EVENT, STATUS
-FROM USER_TRIGGERS
-WHERE TRIGGER_NAME = 'PREVENT_VENDOR_DELETION';
-
------to TEST the Trigger _Attempt to Delete a Vendor : 
-
+-- Test: vendor 2 has products in the sample data.
+-- Expected: ORA-20001 Cannot delete vendor 2: it has 2 product(s).
 DELETE FROM Vendors WHERE VendorID = 2;
-
-
-----Outcome:
-
-Error at Command Line : 39 Column : 13
-Error report -
-SQL Error: ORA-20001: Cannot delete vendor. There are associated products.

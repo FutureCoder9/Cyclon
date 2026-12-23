@@ -1,76 +1,67 @@
-
-
-
-----Creating the UPDATE_ORDERS_TOTAL_AMOUNT Trigger:
-----(Here’s how you can update your trigger to handle all three events (INSERT, UPDATE, and DELETE) using a compound trigger.  Purpose: Updates the TotalAmount in the Orders table whenever a row is inserted, updated, or deleted in the OrderDetails table)
-
+-- Trigger: update_orders_total_amount
+-- Purpose: keep Orders.TotalAmount equal to the sum of the order's lines in OrderDetails,
+--          whenever a line is inserted, updated or deleted.
+--
+-- Why a compound trigger?
+-- A normal row-level trigger cannot read the table that is being changed (ORA-04091, mutating table).
+-- The compound trigger notes which orders were touched row by row, then recalculates each
+-- of them once, after the statement has finished, when reading OrderDetails is allowed.
+--
+-- Details:
+--  * An UPDATE that moves a line to another order recalculates BOTH orders.
+--  * NVL(..., 0): an order whose last line is deleted gets a total of 0, not NULL
+--    (TotalAmount is NOT NULL).
+--  * The orders are visited with FIRST / NEXT, so only touched orders are updated.
 
 CREATE OR REPLACE TRIGGER update_orders_total_amount
 FOR INSERT OR UPDATE OR DELETE ON OrderDetails
 COMPOUND TRIGGER
-    -- Declare a variable to hold order totals
-    TYPE order_total_map IS TABLE OF NUMBER INDEX BY PLS_INTEGER;
-    order_totals order_total_map;
 
-    -- Before Statement Section
-    BEFORE STATEMENT IS
-    BEGIN
-        -- Initialize the map
-        order_totals := order_total_map();
-    END BEFORE STATEMENT;
+    TYPE t_order_set IS TABLE OF BOOLEAN INDEX BY PLS_INTEGER;
+    g_touched t_order_set;
 
-    -- After Each Row Section
     AFTER EACH ROW IS
     BEGIN
-        -- Accumulate totals in memory for each OrderID based on event type
         IF INSERTING OR UPDATING THEN
-            IF order_totals.EXISTS(:NEW.OrderID) THEN
-                order_totals(:NEW.OrderID) := order_totals(:NEW.OrderID) + (:NEW.Quantity * :NEW.Price);
-            ELSE
-                order_totals(:NEW.OrderID) := (:NEW.Quantity * :NEW.Price);
-            END IF;
-        ELSIF DELETING THEN
-            IF order_totals.EXISTS(:OLD.OrderID) THEN
-                order_totals(:OLD.OrderID) := order_totals(:OLD.OrderID) - (:OLD.Quantity * :OLD.Price);
-            ELSE
-                order_totals(:OLD.OrderID) := -(:OLD.Quantity * :OLD.Price);
-            END IF;
+            g_touched(:NEW.OrderID) := TRUE;
+        END IF;
+        IF UPDATING OR DELETING THEN
+            g_touched(:OLD.OrderID) := TRUE;
         END IF;
     END AFTER EACH ROW;
 
-    -- After Statement Section
     AFTER STATEMENT IS
+        v_orderid PLS_INTEGER;
     BEGIN
-        -- Update Orders table with calculated totals after all rows are processed
-        FOR i IN order_totals.FIRST .. order_totals.LAST LOOP
+        v_orderid := g_touched.FIRST;
+        WHILE v_orderid IS NOT NULL LOOP
             UPDATE Orders
-            SET TotalAmount = (
-                SELECT SUM(Quantity * Price)
-                FROM OrderDetails 
-                WHERE OrderID = i -- Recalculate total for this OrderID only
-            )
-            WHERE OrderID = i;
+            SET    TotalAmount = (SELECT NVL(SUM(Quantity * Price), 0)
+                                  FROM   OrderDetails
+                                  WHERE  OrderID = v_orderid)
+            WHERE  OrderID = v_orderid;
+
+            v_orderid := g_touched.NEXT(v_orderid);
         END LOOP;
+
+        g_touched.DELETE;
     END AFTER STATEMENT;
-END;
+
+END update_orders_total_amount;
 /
 
-------Insert a Valid Product into OrderDetails:
-  INSERT INTO OrderDetails (ORDERDETAILID, ORDERID, PRODUCTID, QUANTITY, PRICE)
-VALUES (11, 1, 1, 2, 15000);
+-- Test 1: add a Helmet (product 2, price 500) to order 1. The total should go from 15500 to 16000.
+SELECT OrderID, TotalAmount FROM Orders WHERE OrderID = 1;
 
-------Verify the Insert :
-SELECT * 
-FROM OrderDetails
-WHERE ORDERID = 1;
+INSERT INTO OrderDetails (OrderID, ProductID, Quantity, Price) VALUES (1, 2, 1, 500);
 
-------Check Total Amount in Orders
-SELECT ORDERID, TOTALAMOUNT
-FROM Orders
-WHERE ORDERID = 1;
+SELECT OrderID, TotalAmount FROM Orders WHERE OrderID = 1;
 
-
------------ I had an error during this step due to invalid productid 22 entered in the Step "updating OrderDetails " and had to fix this in order to 
-
+-- Test 2: delete that line again. The total should return to 15500.
 DELETE FROM OrderDetails
-WHERE ORDERDETAILID = 22;
+WHERE  OrderID = 1 AND ProductID = 2 AND Quantity = 1 AND Price = 500
+AND    ROWNUM = 1;
+
+SELECT OrderID, TotalAmount FROM Orders WHERE OrderID = 1;
+
+ROLLBACK;  -- leave the sample data untouched

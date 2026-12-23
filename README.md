@@ -1,31 +1,31 @@
+# Cyclon
 
+An Oracle database portfolio project. Cyclon is a fictional local e-commerce marketplace in South Africa, where independent vendors sell to customers. The repository covers four areas of database work: schema design, PL/SQL, query tuning, and backup and recovery.
 
-# Cyclon_Project
+Tested on Oracle Database 23ai Free, running in Docker and accessed with SQL Developer.
 
-🚀 **Cyclon** is a collection of projects and experiments focused on Oracle database optimization, SQL tuning, and advanced database techniques.
+## Subprojects
 
----
+| Folder | What it contains |
+|--------|------------------|
+| [Database_Schema](Database_Schema/) | Ten-table schema with constraints and indexes, an ERD, and sample data |
+| [SQL_Procedures_Triggers](SQL_Procedures_Triggers/) | Three procedures and three triggers, each with tests |
+| [SQL_Query_Optimization_Project](SQL_Query_Optimization_Project/) | Tuning a sales-per-customer report: execution plans, indexes, materialized view |
+| [Backup_Recovery](Backup_Recovery/) | RMAN backups of the Oracle container, and a recovery attempt |
 
-## 📂 Subprojects
+## How to run
 
-### 1. [Database Schema](Database_Schema/)
-- The core database schema for Cyclon, a local e-commerce marketplace based in South Africa with a focus on local vendors. The platform hosts multiple sellers, offering a wide range of products to customers within the region. Cyclon aims to provide a convenient and efficient shopping experience while supporting local businesses.
-- [View Project](Database_Schema/)
+1. `Database_Schema/schema.sql`
+2. `Database_Schema/sample_data.sql`
+3. The procedures and triggers in `SQL_Procedures_Triggers/`
+4. The scripts in `SQL_Query_Optimization_Project/scripts/`
 
-### 2. [SQL Query Optimization Project](SQL_Query_Optimization_Project/)
-- Optimizes a slow SQL query using **indexing, materialized views, and execution plan analysis**.
-- [View Project](SQL_Query_Optimization_Project/)
+Each folder's README has the details.
 
-### 3. [SQL Procedures & Triggers](SQL_Procedures_Triggers/)
-- Demonstrates the use of stored procedures and triggers for automating database tasks.
-- [View Project](SQL_Procedures_Triggers/)
+## License
 
-### 4. [Backup, Recovery & Performance Tuning](Backup_Recovery_Performance_Tuning/)
-- Scripts and techniques for database backup, recovery, and performance tuning.
-- [View Project](Backup_Recovery_Performance_Tuning/)
+MIT. See [LICENSE](LICENSE).
 
-📄 License
-This project is licensed under the MIT License. See LICENSE for details.
+## Author
 
-🚀 **Feedback and contributions welcome!**  
-🔗 **Connect on [LinkedIn](https://www.linkedin.com/in/nadiya-koss/).**
+Nadiya Koss. [LinkedIn](https://www.linkedin.com/in/nadiya-koss/)
