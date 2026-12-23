@@ -1,72 +1,33 @@
-# SQL Procedures & Triggers
+# SQL Procedures and Triggers
 
-🚀 Part of the Cyclon Oracle Project
+PL/SQL code that enforces business rules inside the Cyclon database. Every file contains its own tests at the bottom, and the tests roll back, so the sample data stays unchanged.
 
-This project demonstrates the use of stored procedures and triggers to automate database tasks, enforce data integrity, and encapsulate business logic within the Cyclon e-commerce platform. SQL triggers are automated code blocks that execute when specific events occur on a table or view, such as inserts, updates, or deletes . Triggers are special types of stored procedures that automatically run when an event occurs in the database server .
+## Procedures
 
-## 🎯 Goals
+| File | What it does |
+|------|--------------|
+| `add_new_product.sql` | Adds a product after validating name, price and stock. The database generates the ID and returns it in an OUT parameter |
+| `update_product_stock.sql` | Adds or removes stock. Locks the row, and refuses to take stock below zero |
+| `calculate_order_total.sql` | Recalculates an order's total from its lines. A repair tool: the trigger below normally does this |
 
-*   Implement stored procedures for common database operations (e.g., adding products, updating stock, calculating order totals).
-*   Create triggers to automate tasks, enforce data integrity, and log changes.
-*   Showcase PL/SQL programming skills.
+## Triggers
 
-## 🗂️ Files
+| File | What it does |
+|------|--------------|
+| `update_orders_total_amount.sql` | Keeps `Orders.TotalAmount` equal to the sum of its lines on every insert, update and delete in `OrderDetails`. A compound trigger, which avoids the mutating table error |
+| `prevent_vendor_deletion.sql` | Blocks deleting a vendor that still has products, with a clear message. The foreign key is the real protection |
+| `log_product_changes.sql` | Audit trail in `ProductChangeLog`: new products, deleted products and stock changes, with user and time |
 
-*   **`procedures/`:** Contains SQL scripts for stored procedures.
-*   **`triggers/`:** Contains SQL scripts for triggers.
-*   **`examples/`:** Contains example usage of procedures and triggers, including sample calls and demonstration of trigger effects.
+## How to run
 
-## 🛠️ Implemented Procedures
+1. Run `Database_Schema/schema.sql` and `Database_Schema/sample_data.sql`.
+2. Run the files in `procedures/`, then the files in `triggers/`.
+3. Read the output of the tests at the bottom of each file. The expected result is written in a comment next to each test.
 
-*   **`add_new_product.sql`:** A stored procedure to add a new product to the `Products` table. It validates input data and handles potential errors.
-*   **`update_product_stock.sql`:** A stored procedure to update the `StockQuantity` in the `Products` table, preventing negative stock values.
-*   **`calculate_order_total.sql`:** A stored procedure to calculate the total amount for an order based on the items in `OrderDetails`.
+## Design decisions
 
-## ⚙️ Implemented Triggers
-
-*   **`update_orders_total_amount.sql`:** A trigger that automatically updates the `TotalAmount` in the `Orders` table whenever a new item is added or an existing item is updated in the `OrderDetails` table.
-*   **`prevent_vendor_deletion.sql`:** A trigger that prevents deleting a vendor from the `Vendors` table if the vendor has associated products in the `Products` table.  This maintains data integrity.
-*   **`log_product_changes.sql`:** A trigger that logs all changes (inserts, updates, deletes) to the `Products` table in a separate `Product_Log` audit table. This is useful for auditing and tracking data modifications .
-    *  Logs changes to a table is important for auditing and maintaining a history of data modifications .
-*   **Consider to implement Recursive Triggers:** With indirect recursion, an application updates table T1. This fires trigger TR1, updating table T2. Trigger T2 then fires and updates table T1( TO DO !!!!) 
-
-## 🧪 How to Use
-
-1.  Navigate to the `procedures/` or `triggers/` folder.
-2.  Run the SQL scripts to create the procedures or triggers in your Oracle database.
-3.  Refer to the `examples/` folder for usage examples, including:
-    *   Sample calls to the stored procedures with different input values.
-    *   Demonstration of how the triggers automatically respond to data changes.
-    *   Examples of error handling and exception handling.
-4.  **Displaying existing triggers:** You can view existing triggers in a database using specific queries based on your SQL database management system (DBMS). For instance, in MySQL: `SHOW TRIGGERS;` 
-
-## 🔑 Key Concepts Demonstrated
-
-*   **PL/SQL Programming:** Demonstrates proficiency in writing PL/SQL code for stored procedures, functions, and triggers.
-*   **Data Integrity:** Enforces data integrity through the use of triggers and stored procedures that validate data and prevent invalid operations.
-*   **Automation:** Automates database tasks using triggers, reducing the need for manual intervention.
-*   **Auditing:** Implements auditing mechanisms using triggers to track changes to important tables.
-*   **Modularization:** Encapsulates business logic in stored procedures, making the code more modular and maintainable.
-
-## 📜 Syntax and Structure of SQL Triggers
-
-The basic syntax of an SQL trigger includes the creation statement, the event that activates the trigger, and the SQL statements that define the trigger's actions . Here’s a general template for creating a trigger (example for MySQL and Oracle) :
-
-```sql
-CREATE TRIGGER trigger_name
-[BEFORE | AFTER] [INSERT | UPDATE | DELETE]
-ON table_name
-FOR EACH ROW
-BEGIN
--- SQL statements
-END; 
-```
-
-
-## 📄 License
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
-
-🚀 **Feedback and contributions welcome!**  
-🔗 **Connect on [LinkedIn](https://www.linkedin.com/in/nadiya-kost/).**
-
-
+- **No `COMMIT` inside procedures.** The caller decides when to commit or roll back.
+- **No `WHEN OTHERS`.** It would hide the real error number. Only errors that can be explained in plain words are translated.
+- **IDs are never typed by hand.** The tables use identity columns, so the database numbers the rows.
+- **Compound trigger.** A normal row trigger cannot read the table it is changing. The compound trigger notes the affected orders row by row and recalculates them after the statement.
+- **Errors use fixed numbers:** `-20001` not found, `-20002` rule broken (such as not enough stock), `-20003` and above for input validation.

@@ -1,160 +1,52 @@
+# SQL Query Optimization
 
+Tuning a reporting query on the Cyclon database: total sales per customer. The approach is to measure first, change one thing at a time, and measure again.
 
-# SQL Query Optimization Project
-
-🔗 **Part of the [Cyclon Oracle Project](https://github.com/yourusername/Cyclon)**
-
-## 🚀 Overview
-This subproject demonstrates practical SQL tuning techniques to optimize a slow SQL query in an Oracle database. The goal is to improve performance using execution plan analysis, indexing, and materialized views.
-
----
-
-## 📌 Problem
-The following SQL query, which calculates total sales per customer, is running slowly due to full table scans and inefficient aggregation:
+## The query
 
 ```sql
-SELECT 
-    u.UserID, 
-    u.Username, 
-    SUM(od.Quantity * od.Price) AS TotalSales
-FROM 
-    Users u
-JOIN 
-    Orders o ON u.UserID = o.UserID
-JOIN 
-    OrderDetails od ON o.OrderID = od.OrderID
-GROUP BY 
-    u.UserID, u.Username
-ORDER BY 
-    TotalSales DESC;  -- Ordering by Total Sales in descending order
-
-
-
+SELECT u.UserID, u.Username, SUM(od.Quantity * od.Price) AS TotalSales
+FROM   Users u
+JOIN   Orders o        ON o.UserID   = u.UserID
+JOIN   OrderDetails od ON od.OrderID = o.OrderID
+GROUP  BY u.UserID, u.Username
+ORDER  BY TotalSales DESC;
 ```
 
-### 🔍 Issues:
-- **Full table scan** in execution plan.
-- No indexes on `USERID` in `orders` table.
-- Slow aggregation `(SUM( TotalSales))` on a large dataset.
+## Files
 
----
+| File | Purpose |
+|------|---------|
+| `scripts/01_generate_test_data.sql` | Generates 1,000 users, 200 products, 100,000 orders and about 300,000 order lines |
+| `scripts/02_optimization.sql` | Baseline, then covering indexes, then a materialized view, with measurement after each step |
+| `screenshots/` | Execution plans from the first run (10 rows) |
 
-## 🛠 Optimization Steps
+## Method
 
-### **1️⃣ Analyze Performance**
-```sql
-EXPLAIN PLAN FOR
-SELECT 
-    u.UserID, 
-    u.Username, 
-    SUM(od.Quantity * od.Price) AS TotalSales
-FROM 
-    Users u
-JOIN 
-    Orders o ON u.UserID = o.UserID
-JOIN 
-    OrderDetails od ON o.OrderID = od.OrderID
-GROUP BY 
-    u.UserID, u.Username
-ORDER BY 
-    TotalSales DESC;
+- Statistics are gathered before every measurement (`DBMS_STATS`).
+- Each query runs with the hint `gather_plan_statistics`, and `DBMS_XPLAN.DISPLAY_CURSOR` shows the actual time and block reads. `EXPLAIN PLAN` only shows estimates, so it is not used for results.
+- **Baseline:** no indexes on the foreign keys.
+- **Step 1:** covering composite indexes, `Orders(UserID, OrderID)` and `OrderDetails(OrderID, Quantity, Price)`. They hold every column the query reads, so Oracle can answer from the index without reading the table.
+- **Step 2:** a materialized view with the precomputed totals, refreshed every hour. Between refreshes the numbers can be up to an hour old.
 
-SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY);
+## Run 1: 10 orders (screenshots)
 
+| Version | Plan cost | Plan |
+|---------|-----------|------|
+| No indexes | 11 | Full scans of Orders, OrderDetails and Users, two hash joins |
+| With indexes | 10 | Index scans, merge join |
 
+With only 10 orders, the difference is too small to mean anything. The times shown in SQL Developer (3.2 s and 0.5 s) include fetching and caching, so they do not measure the plan. This run only shows that the optimizer reacts to the indexes. A fair test needs realistic volume.
 
-```
+## Run 2: 100,000 orders
 
-🔹 **Findings:** Full table scan (`TABLE ACCESS FULL`).
+| Version | Elapsed time | Buffer gets | Plan |
+|---------|--------------|-------------|------|
+| No indexes | | | |
+| Covering indexes | | | |
+| Materialized view | | | |
 
+## Findings
 
----
-
-### **2️⃣ Add Indexes**
-Created indexes to speed up joins and aggregation:
-
-```sql
-
-CREATE INDEX idx_order_user_id ON Orders(UserID);
-CREATE INDEX idx_orderdetails_order_id ON OrderDetails(OrderID);
-CREATE INDEX idx_orderdetails_product_id ON OrderDetails(ProductID);  -- If needed
-
-
-
-```
-
-✅ **Impact:** Faster joins and reduced aggregation time.
-
----
-
-### **3️⃣ Use Materialized View**
-Created a materialized view to precompute sales totals:
-
-```sql
-CREATE MATERIALIZED VIEW mv_total_sales_per_customer
-AS
-SELECT 
-    u.UserID, 
-    u.Username, 
-    SUM(od.Quantity * od.Price) AS TotalSales
-FROM 
-    Users u
-JOIN 
-    Orders o ON u.UserID = o.UserID
-JOIN 
-    OrderDetails od ON o.OrderID = od.OrderID
-GROUP BY 
-    u.UserID, u.Username;
-
--- Refresh the materialized view every hour
-ALTER MATERIALIZED VIEW mv_total_sales_per_customer 
-REFRESH FAST ON DEMAND;
-
-
-```
-Analyze Performance again 
-
-```sql
-
-EXPLAIN PLAN FOR 
-SELECT o.UserID, SUM(o.TotalAmount) AS TotalSales
-FROM Orders o
-GROUP BY o.UserID .......
-
-
-```
-
-✅ **Impact:** Precomputed data reduces runtime for reporting.
-
----
-
-## 📊 Performance Comparison
-| Query Version          | Execution Time       | Improvement |
-|------------------------|----------------------|-------------|
-| Original Query         | **Slow** (Full Table Scan) | ❌         |
-| Query with Indexes     | **Faster** (Index Scan)   | ✅         |
-| Query with Materialized View | **Fastest** (Precomputed Data) | 🚀 |
-
----
-
-## 📂 Deliverables
-- SQL scripts (original query, indexes, materialized view, optimized query).
-- `EXPLAIN PLAN` output (before/after optimizations)
-- Performance metrics with screenshots 
-
----
-
-
-## 📄 License
-MIT License. See [LICENSE](LICENSE) for details.
-
----
-
-🚀 **Feedback and contributions welcome!**  
-🔗 **Connect on [LinkedIn](https://www.linkedin.com/in/nadiya-kost/).**
-
----
-
-
-
-
+- A full table scan is not automatically a problem. For a report over all customers, scanning and hash joining can be the best plan. Indexes help when a query reads a small part of a table.
+- A materialized view trades freshness for speed. It suits reports that tolerate old data, such as a nightly sales summary.

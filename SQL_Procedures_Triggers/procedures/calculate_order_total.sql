@@ -1,51 +1,50 @@
---Procedure 3. calculate_order_total that calculates the total amount of an order based on the items in the order_items table and updates the totalamount in the orders table.
+-- Procedure: calculate_order_total
+-- Purpose: recalculate Orders.TotalAmount from the order's lines in OrderDetails.
+--
+-- The trigger update_orders_total_amount already keeps the total correct automatically.
+-- This procedure is the repair tool: run it if a total is ever found to be wrong.
+--
+-- Rules:
+--  * Uses the OrderDetails table. (The old version created a second table, order_items,
+--    that duplicated OrderDetails.)
+--  * An order with no lines gets a total of 0, not NULL.
+--  * An unknown order raises an error. (An aggregate query never raises NO_DATA_FOUND,
+--    so the old handler for it could never run.)
+--  * No COMMIT inside: the caller controls the transaction.
 
------- 1. Create the order_items table (if it doesn't exist)
-CREATE TABLE order_items (
-    orderid NUMBER NOT NULL,
-    productid NUMBER NOT NULL,
-    quantity NUMBER NOT NULL,
-    price_per_unit NUMBER(10, 2) NOT NULL,
-    CONSTRAINT order_items_pk PRIMARY KEY (orderid, productid)
-);
-
--- 2. Create the calculate_order_total procedure (if it doesn't exist)
 CREATE OR REPLACE PROCEDURE calculate_order_total (
-    p_orderid NUMBER
+    p_orderid IN Orders.OrderID%TYPE
 ) AS
-    v_total_amount NUMBER := 0;
+    v_total Orders.TotalAmount%TYPE;
 BEGIN
-    SELECT SUM(quantity * price_per_unit)
-    INTO v_total_amount
-    FROM order_items
-    WHERE orderid = p_orderid;
+    SELECT NVL(SUM(Quantity * Price), 0)
+    INTO   v_total
+    FROM   OrderDetails
+    WHERE  OrderID = p_orderid;
 
-    UPDATE orders
-    SET totalamount = v_total_amount
-    WHERE orderid = p_orderid;
+    UPDATE Orders
+    SET    TotalAmount = v_total
+    WHERE  OrderID = p_orderid;
 
-    COMMIT;
-
-    EXCEPTION
-        WHEN NO_DATA_FOUND THEN
-            RAISE_APPLICATION_ERROR(-20001, 'Order with ID ' || p_orderid || ' not found or has no items.');
-        WHEN OTHERS THEN
-            RAISE_APPLICATION_ERROR(-20002, 'An error occurred: ' || SQLERRM);
+    IF SQL%ROWCOUNT = 0 THEN
+        RAISE_APPLICATION_ERROR(-20001, 'Order ' || p_orderid || ' not found.');
+    END IF;
 END calculate_order_total;
 /
 
--- 3. Insert a row into the orders table
-INSERT INTO orders (orderid, userid, orderdate, totalamount, paymentstatus, shippingstatus, shippingaddress)
-VALUES (11, 1, SYSDATE, 0, 'Pending', 'Pending', 'Some Address');
+-- Test 1: break the total of order 1 on purpose, then repair it. Expected result: 15500.
+UPDATE Orders SET TotalAmount = 0 WHERE OrderID = 1;
 
--- 4. Insert a row into the order_items table
-INSERT INTO order_items (orderid, productid, quantity, price_per_unit) VALUES (11, 12, 2, 350);
-
--- 5. Execute the calculate_order_total procedure
 BEGIN
-    calculate_order_total(11);
+    calculate_order_total(1);
 END;
 /
 
--- 6. Verify the results
-SELECT orderid, totalamount FROM orders WHERE orderid = 11;
+SELECT OrderID, TotalAmount FROM Orders WHERE OrderID = 1;
+ROLLBACK;
+
+-- Test 2: unknown order. Expected: ORA-20001.
+BEGIN
+    calculate_order_total(999999);
+END;
+/
